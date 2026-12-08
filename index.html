@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bon-Drucker Test</title>
+<meta name="claude:search" content="Testseite für einen Bluetooth-Thermodrucker (58 mm Bon-Drucker). Man verbindet den Drucker und druckt einen Text- und einen Bild-Probebon. Einfache Seite mit Buttons und Statusprotokoll.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f4ef;--fg:#1c1c1c;--card:#fff;--accent:#1c1c1c;--accent-fg:#fff;--muted:#6b6b6b;--line:#d8d4ca}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161616;--fg:#f0ede6;--card:#222;--accent:#f0ede6;--accent-fg:#161616;--muted:#a09c92;--line:#3a3a3a}}
+:root[data-theme="dark"]{--bg:#161616;--fg:#f0ede6;--card:#222;--accent:#f0ede6;--accent-fg:#161616;--muted:#a09c92;--line:#3a3a3a}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,system-ui,"Helvetica Neue",Arial,sans-serif;padding:20px;max-width:520px;margin-inline:auto}
+h1{font-size:1.4rem;margin:0 0 4px}
+p{color:var(--muted);margin:0 0 16px;line-height:1.4}
+button{display:block;width:100%;padding:16px;margin:0 0 12px;font-size:1.05rem;font-weight:600;border-radius:14px;border:0;background:var(--accent);color:var(--accent-fg)}
+button:disabled{opacity:.35}
+button.sec{background:var(--card);color:var(--fg);border:1px solid var(--line)}
+#status{padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);margin-bottom:16px;font-weight:600}
+#log{white-space:pre-wrap;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:260px;overflow:auto;color:var(--muted)}
+</style>
+</head>
+<body>
+<h1>Bon-Drucker Test</h1>
+<p>Drucker einschalten, dann „Verbinden“ tippen und den Drucker in der Liste wählen.</p>
+<div id="status">Nicht verbunden</div>
+<button id="bConnect">1. Drucker verbinden</button>
+<button id="bText" class="sec" disabled>2. Text-Test drucken</button>
+<button id="bImg" class="sec" disabled>3. Bild-Test drucken</button>
+<label for="speed" style="display:block;margin:0 0 6px;color:var(--muted)">Sendegeschwindigkeit</label>
+<select id="speed" style="width:100%;padding:12px;margin:0 0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:1rem">
+<option value="100,6" selected>Mittel (empfohlen)</option>
+<option value="20,12">Langsam (sicher)</option>
+<option value="180,3">Schnell</option>
+</select>
+<div id="log"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const logEl=$('log'),statusEl=$('status');
+function log(m){logEl.textContent+=m+"\n";logEl.scrollTop=logEl.scrollHeight}
+function setStatus(m){statusEl.textContent=m}
+
+const U=h=>`0000${h}-0000-1000-8000-00805f9b34fb`;
+const SERVICES=[U('18f0'),U('ff00'),U('ffe0'),U('fee7'),U('ae30'),U('fff0'),
+ U('ffe5'),U('ffb0'),U('fea0'),U('ae00'),U('fe59'),U('1800'),U('1801'),
+ '49535343-fe7d-4ae5-8fa9-9fafd205e455','e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'];
+
+let device=null,ch=null;
+const WIDTH=384; // 58 mm bei 203 dpi
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function connect(){
+  try{
+    if(!navigator.bluetooth){
+      setStatus('Kein Bluetooth im Browser');
+      log('navigator.bluetooth fehlt. Seite bitte im Bluefy-Browser (iPhone) oder Chrome (Android) öffnen.');
+      return;
+    }
+    setStatus('Suche Drucker …');
+    device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERVICES});
+    log('Gewählt: '+(device.name||'(ohne Namen)'));
+    device.addEventListener('gattserverdisconnected',()=>{setStatus('Verbindung getrennt');$('bText').disabled=$('bImg').disabled=true;ch=null});
+    setStatus('Verbinde mit '+(device.name||'Drucker')+' …');
+    log('Starte GATT-Verbindung …');
+    const server=await Promise.race([device.gatt.connect(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('Zeitüberschreitung nach 15 s. Drucker aus- und wieder einschalten, Thermer komplett schließen und nochmal versuchen.')),15000))]);
+    log('Verbunden, suche Services …');
+    const services=await server.getPrimaryServices();
+    log('Gefundene Services: '+services.length);
+    let found=null;
+    for(const s of services){
+      log('Service '+s.uuid);
+      const chars=await s.getCharacteristics();
+      for(const c of chars){
+        const p=c.properties;
+        log('  Char '+c.uuid+' write='+p.write+' wwr='+p.writeWithoutResponse);
+        if(!found&&(p.write||p.writeWithoutResponse))found=c;
+      }
+    }
+    if(!found){setStatus('Keine Schreib-Eigenschaft gefunden');log('Bitte Screenshot dieses Protokolls an Claude schicken.');return}
+    ch=found;
+    setStatus('Verbunden: '+(device.name||'Drucker'));
+    log('Nutze Char '+ch.uuid);
+    $('bText').disabled=$('bImg').disabled=false;
+  }catch(e){setStatus('Fehler beim Verbinden');log('Fehler: '+e.message)}
+}
+
+async function send(bytes){
+  const [CH,DELAY]=$('speed').value.split(',').map(Number);
+  for(let i=0;i<bytes.length;i+=CH){
+    const part=bytes.slice(i,i+CH);
+    if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(part);
+    else await ch.writeValue(part);
+    await sleep(DELAY);
+  }
+}
+
+function enc(str){return new TextEncoder().encode(str)}
+
+async function printText(){
+  try{
+    setStatus('Drucke …');
+    const out=[0x1b,0x40,0x1b,0x61,0x01,...enc("TESTBON\n"),...enc("--------------------\n"),...enc("Drucker funktioniert!\n\n\n\n")];
+    await send(new Uint8Array(out));
+    setStatus('Fertig (Text)');
+  }catch(e){setStatus('Druckfehler');log('Fehler: '+e.message)}
+}
+
+function makeImage(){
+  const c=document.createElement('canvas');
+  c.width=WIDTH;c.height=300;
+  const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#000';g.textAlign='center';
+  g.font='bold 40px Courier New, monospace';
+  g.fillText('BILD-TEST',WIDTH/2,60);
+  g.lineWidth=4;g.strokeRect(10,85,WIDTH-20,150);
+  g.beginPath();g.moveTo(10,85);g.lineTo(WIDTH-10,235);g.moveTo(WIDTH-10,85);g.lineTo(10,235);g.stroke();
+  g.font='24px Courier New, monospace';
+  g.fillText('Hallo Welt',WIDTH/2,280);
+  return c;
+}
+
+function toRaster(c){
+  const g=c.getContext('2d');
+  const {data}=g.getImageData(0,0,c.width,c.height);
+  const rowBytes=c.width/8,rows=c.height;
+  const out=new Uint8Array(rowBytes*rows);
+  for(let y=0;y<rows;y++)for(let x=0;x<c.width;x++){
+    const i=(y*c.width+x)*4;
+    const lum=0.299*data[i]+0.587*data[i+1]+0.114*data[i+2];
+    if(lum<128)out[y*rowBytes+(x>>3)]|=0x80>>(x&7);
+  }
+  return {out,rowBytes,rows};
+}
+
+async function printRaster(c){
+  const {out,rowBytes,rows}=toRaster(c);
+  await send(new Uint8Array([0x1b,0x40]));
+  const BAND=64;
+  for(let y=0;y<rows;y+=BAND){
+    const h=Math.min(BAND,rows-y);
+    const head=new Uint8Array([0x1d,0x76,0x30,0x00,rowBytes&255,rowBytes>>8,h&255,h>>8]);
+    await send(head);
+    await send(out.slice(y*rowBytes,(y+h)*rowBytes));
+  }
+  await send(new Uint8Array([0x1b,0x64,0x04]));
+}
+
+async function printImg(){
+  try{setStatus('Drucke …');await printRaster(makeImage());setStatus('Fertig (Bild)')}
+  catch(e){setStatus('Druckfehler');log('Fehler: '+e.message)}
+}
+
+$('bConnect').onclick=connect;
+$('bText').onclick=printText;
+$('bImg').onclick=printImg;
+if(!navigator.bluetooth)log('Hinweis: Dieser Browser unterstützt kein Web Bluetooth. Bitte in Bluefy öffnen.');
+</script>
+</body>
+</html>
