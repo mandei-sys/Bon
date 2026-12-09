@@ -246,7 +246,7 @@ const chance=p=>Math.random()<p;
 function secs(t){const [m,s]=t.split(':').map(Number);return m*60+s}
 function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 /* Text zeichnen, leicht verdickt für bessere Lesbarkeit auf Thermopapier */
-function ink(g,str,x,y){g.fillText(str,x,y);g.lineWidth=1.1;g.strokeStyle=g.fillStyle;g.lineJoin='round';g.strokeText(str,x,y)}
+function ink(g,str,x,y){g.fillText(str,x,y);if(g.font.indexOf('bold')<0){g.lineWidth=0.6;g.strokeStyle=g.fillStyle;g.lineJoin='round';g.strokeText(str,x,y)}}
 
 function wrap(g,text,maxW){
   const words=text.split(' '),lines=[];let cur='';
@@ -266,7 +266,7 @@ function buildSetlist(v){
   const space=h=>add(h,()=>{});
 
   const text=(str,o={})=>{
-    const size=o.size||22,bold=o.bold??true,lh=Math.round(size*1.25);
+    const size=o.size||21,bold=o.bold??false,lh=Math.round(size*1.25);
     m.font=font(size,bold);
     const lines=wrap(m,str,W-2*PAD);
     add(lines.length*lh+(o.gap??4),(g,y)=>{
@@ -286,7 +286,7 @@ function buildSetlist(v){
     });
   };
   const row=(left,right,o={})=>{
-    const size=o.size||22,bold=o.bold??true,lh=Math.round(size*1.25);
+    const size=o.size||21,bold=o.bold??false,lh=Math.round(size*1.25);
     m.font=font(size,bold);
     const rw=m.measureText(right).width,cw=m.measureText('.').width;
     const lines=wrap(m,left,W-2*PAD-rw-cw*2);
@@ -316,7 +316,7 @@ function buildSetlist(v){
   };
   const stars=()=>{
     m.font=font(22,true);const n=Math.floor((W-2*PAD)/m.measureText('*').width);
-    text('*'.repeat(n),{align:'center',gap:2});
+    text('*'.repeat(n),{align:'center',gap:2,bold:true,size:22});
   };
   const zigzag=()=>add(14,(g,y)=>{
     g.fillStyle='#000';g.beginPath();g.moveTo(0,y);
@@ -326,7 +326,7 @@ function buildSetlist(v){
   const barcode=()=>add(84,(g,y)=>{
     g.fillStyle='#000';let x=40;
     while(x<W-40){const w=2+rnd(4);g.fillRect(x,y+4,w,52);x+=w+2+rnd(4)}
-    g.font=font(18,true);g.textAlign='center';
+    g.font=font(18,false);g.textAlign='center';
     let num='';for(let i=0;i<13;i++)num+=rnd(10);
     ink(g,num,W/2,y+78);
   });
@@ -338,11 +338,11 @@ function buildSetlist(v){
   /* --- Aufbau --- */
   if(v.zigzagTop)zigzag();
   space(10);
-  if(v.header==='band'){text(BAND,{size:36,align:'center',gap:6})}
+  if(v.header==='band'){text(BAND,{size:36,align:'center',gap:6,bold:true})}
   else if(v.header==='inverted'){band(BAND,34)}
-  else{stars();text(BAND,{size:32,align:'center',gap:2});stars()}
+  else{stars();text(BAND,{size:32,align:'center',gap:2,bold:true});stars()}
   space(6);
-  text(TOUR,{size:20,align:'center',gap:6});
+  text(TOUR,{size:19,align:'center',gap:6});
   rule('dash');
   const nr=String(100000+rnd(900000));
   const now=new Date();
@@ -352,18 +352,18 @@ function buildSetlist(v){
   row('Datum',datum+' '+zeit);
   row('Kasse','Merchstand');
   rule('dash');
-  row('SONGS','DAUER',{gap:4});
+  row('SONGS','DAUER',{gap:4,bold:true});
   let total=0;
   SONGS.forEach(([name,len],i)=>{
     total+=secs(len);
     row((v.numbering==='x'?'1x ':String(i+1).padStart(2,'0')+' ')+name,len);
   });
   rule('double');
-  row('SUMME',fmt(total),{size:26,gap:4});
+  row('SUMME',fmt(total),{size:26,gap:4,bold:true});
   row('Anzahl Songs',String(SONGS.length));
   rule('dash');
   space(6);
-  text(THANKS,{size:20,align:'center',gap:10});
+  text(THANKS,{size:19,align:'center',gap:10});
   if(v.barcode)barcode();
   if(v.image)image(v.image);          /* Bild immer am Schluss */
   space(10);
